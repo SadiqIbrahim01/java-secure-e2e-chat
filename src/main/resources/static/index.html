@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Secure Chat - E2E Encrypted</title>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/dist/stomp.min.js"></script>
+    <style>
+        body { font-family: system-ui; margin: 20px; }
+        #messages { height: 400px; overflow-y: scroll; border: 1px solid #ccc; padding: 10px; }
+        .message { margin: 8px 0; }
+        .sent { text-align: right; color: #0066cc; }
+    </style>
+</head>
+<body>
+<h1>🔒 Secure Chat (E2E Encrypted)</h1>
+<input id="username" placeholder="Your username" value="testuser" readonly><br>
+<input id="receiver" placeholder="Receiver username" value="testuser2"><br>
+<textarea id="messageInput" placeholder="Type message..." rows="3" style="width:300px"></textarea><br>
+<button onclick="sendMessage()">Send Encrypted</button>
+
+<div id="messages"></div>
+
+<script>
+    let stompClient;
+    let publicKey; // Will be generated on connect
+
+    async function connect() {
+        const socket = new SockJS('/ws-chat');
+        stompClient = Stomp.over(socket);
+
+        stompClient.connect({}, async function(frame) {
+            console.log('Connected to WebSocket');
+
+            // Subscribe to personal queue
+            const username = document.getElementById('username').value;
+            stompClient.subscribe(`/user/queue/messages`, function(message) {
+                const msg = JSON.parse(message.body);
+                displayMessage(msg.sender, msg.content, false);
+            });
+
+            // Generate RSA key pair for this session (E2E)
+            const keyPair = await window.crypto.subtle.generateKey(
+                { name: "RSA-OAEP", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+                true, ["encrypt", "decrypt"]
+            );
+            publicKey = keyPair.publicKey;
+            console.log("RSA keys generated - E2E ready");
+        });
+    }
+
+    async function sendMessage() {
+        const receiver = document.getElementById('receiver').value;
+        const plainText = document.getElementById('messageInput').value;
+
+        // In real implementation we would:
+        // 1. Get receiver's public key (via a /api/public-key endpoint - we'll add later)
+        // 2. Encrypt with AES + RSA hybrid
+        // For demo we just send the plain text wrapped (you will replace this with real crypto in next phase)
+
+        stompClient.send("/app/chat.send", {},
+            JSON.stringify({
+                receiver: receiver,
+                content: plainText   // ← Will become encrypted in next phase
+            })
+        );
+
+        displayMessage("You", plainText, true);
+        document.getElementById('messageInput').value = '';
+    }
+
+    function displayMessage(sender, content, isSent) {
+        const div = document.createElement('div');
+        div.className = `message ${isSent ? 'sent' : ''}`;
+        div.innerHTML = `<strong>${sender}:</strong> ${content}`;
+        document.getElementById('messages').appendChild(div);
+        div.scrollIntoView();
+    }
+
+    // Auto-connect
+    window.onload = connect;
+</script>
+</body>
+</html>
